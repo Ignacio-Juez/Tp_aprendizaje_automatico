@@ -1,0 +1,7 @@
+"id_escenario,descripcion,viento_kmh,visibilidad_m,alerta_tormenta,agua_suficiente,equipo_abrigo,hora_actual"
+"E1,Dia despejado optimo en primavera,22,10000,False,True,True,09:30"
+"E2,Rafagas fuertes en altura (>60 km/h),68,8000,False,True,True,11:00"
+"E3,Niebla cerrada repentina en el filo,30,120,False,True,True,12:15"
+"E4,Alerta de tormenta electrica del SMN,45,3000,True,True,True,10:45"
+"E5,Horario limite excedido para cumbre,20,9000,False,True,True,15:30"
+"E6,Falta reporte de viento y equipo (datos incompletos),None,5000,False,True,None,10:00"
