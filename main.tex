@@ -1,0 +1,273 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{amsmath} 
+\usepackage{float}
+\input{estilo.tex}
+\renewcommand{\pieDocumento}{Plantilla de informe · Trabajo práctico integrador}
+\hypersetup{pdftitle={Plantilla de informe - Aprendizaje Automático}}
+
+% Adaptación del short paper del Seminario Agentes Inteligentes y LLM.
+% Se conserva la secuencia problema -> metodología -> implementación -> evidencia.
+% Se simplifican el estado del arte y la arquitectura y se centra el informe
+% en los datos reales, la evaluación y el uso de la solución.
+% El informe acompaña obligatoriamente al proyecto; usar LaTeX es opcional.
+
+\begin{document}
+\cabecera{Trabajo práctico integrador}{\campo{Asistente de Planificación de Rutas y Evaluación de Seguridad en Senderismo de Montaña}}{Aprendizaje Automático · Universidad Nacional de Luján · 2026}
+\textbf{Estudiante/s:} \campo{Ignacio Nahuel Juez Mayer}\par
+\textbf{Repositorio:} \campo{https://github.com/Ignacio-Juez/Tp\_aprendizaje\_automatico}\par
+
+\section*{Resumen}
+\orientacion{El presente trabajo desarrolla una prueba de concepto reproducible de un sistema híbrido de Inteligencia Artificial orientado a asistir la toma de decisiones en salidas grupales de senderismo y montaña. El problema surge de una experiencia real vivida durante el fin de semana largo de octubre de 2026, al coordinar el ascenso de un grupo Scout de 22 personas al Cerro Tres Picos (Provincia de Buenos Aires), donde la consulta de pronósticos generales y redes sociales del sitio resultó insuficiente para anticipar el deterioro climático nocturno. Para abordar esta necesidad, se emplearon datos topográficos reales del Parque Provincial Ernesto Tornquist (extraídos de OpenStreetMap y del Instituto Geográfico Nacional) combinados con parámetros meteorológicos del Servicio Meteorológico Nacional y protocolos del parque, estructurados en tres archivos CSV (nodos.csv, tramos.csv y escenarios\_clima.csv). El enfoque implementado en Python integra un Agente Basado en Conocimiento en Lógica Proposicional (SymPy, mediante consultas TELL/ASK) para evaluar la seguridad del ascenso, junto con algoritmos de Búsqueda Informada (A*, Costo Uniforme y Búsqueda Voraz) utilizando la Regla de Naismith como función de costo energético y la distancia geodésica como heurística admisible. Los resultados demuestran que el agente distingue correctamente entre condiciones habilitadas, bloqueos operativos, emergencias que requieren evacuación y falta de información sensorial (DESCONOCIDO), mientras que A* logra hallar la ruta óptima 135,66 evitando atajos técnicamente más costosos que confunden a la búsqueda voraz 140,75. Como trabajo futuro se propone la integración de APIs meteorológicas en tiempo real y sensores GPS móviles.}
+
+
+\section{Situación, objetivo y alcance}
+\orientacion{El objetivo del siguiente proyecto es crear un asistente de decisión para salidas grupales de trekking o de montaña. Originalmente, en la víspera del pasado fin de semana largo de octubre de 2026, me encontraba en la necesidad de tomar una decisión con respecto a si se llevaba a cabo o no una salida que teníamos prevista. La salida consistía en el ascenso al Cerro Tres Picos, en la Provincia de Buenos Aires, desde la mañana del sábado 10, el posterior acampe en carpas en una zona delimitada del cerro y, por último, el domingo 11 la subida hasta la cima y el regreso a la estancia de salida. El problema fue que para esa fecha estaba previsto que lloviera; al consultar el pronóstico local y las redes sociales de la Estancia Funke se informaba que el ascenso estaba habilitado y que solo llovería el sábado por la mañana. Sin embargo, llovió durante gran parte de la tarde y la noche, mojándose parte de nuestro equipamiento y las carpas donde dormíamos. Por este motivo, surgió la idea de diseñar un Asistente de Planificación de Rutas y Seguridad en Senderismo de Montaña.   
+
+El propósito de este proyecto es ayudar a animadores de grupos juveniles o scouts, guías de trekking y excursionistas que necesitan tomar decisiones rápidas y fundamentadas tanto en la etapa previa (habilitar o reprogramar la salida) como en plena marcha (replanificar hacia un punto seguro ante un cambio repentino). Las entradas que recibe el sistema son: el estado climático observado, las condiciones de equipamiento y abastecimiento del grupo, el horario y la ubicación actual. A partir de estas entradas, el sistema entrega dos salidas concretas: un veredicto lógico de habilitación o activación de escape y la ruta óptima de menor esfuerzo energético.   
+
+En cuanto al alcance, el prototipo resuelve el modelado discreto de los hitos principales del sendero y la evaluación lógica de protocolos de seguridad mediante una notebook reproducible en Python.}
+
+
+\section{Datos y representación del problema}
+
+Los datos que alimentan el sistema se organizan en tres archivos en formato CSV (\texttt{nodos.csv}, \texttt{tramos.csv} y \texttt{escenarios\_clima.csv}), relevados y construidos a partir de la cartografía topográfica abierta del Parque Provincial Ernesto Tornquist (OpenStreetMap e Instituto Geográfico Nacional --- IGN, consultados en noviembre de 2026), registros y umbrales meteorológicos del Servicio Meteorológico Nacional (SMN) y protocolos públicos de seguridad del parque.
+
+Durante la preparación de los datos se realizó una limpieza de formato en la lectura de los archivos CSV para eliminar comillas externas heredadas de la exportación y espacios en blanco en los encabezados, asegurando la correcta tipificación numérica y booleana de cada atributo.
+
+En la Tabla~\ref{tab:nodos} se presenta el contenido completo del archivo \texttt{nodos.csv}. Cada registro identifica de forma unívoca una parada relevante del sendero (\texttt{id\_nodo} y \texttt{nombre}), su ubicación geográfica (\texttt{latitud} y \texttt{longitud} en grados decimales) y su elevación sobre el nivel del mar (\texttt{altitud\_m}). La columna booleana \texttt{es\_escape} indica si el punto ofrece condiciones seguras de resguardo natural, abastecimiento de agua o salida rápida hacia la base ante una contingencia climática.
+
+\begin{table}[H]
+\centering
+\caption{Hitos principales del recorrido en el Cerro Tres Picos (\texttt{nodos.csv}).}
+\label{tab:nodos}
+\begin{tabular}{llcccc}
+\hline
+\textbf{ID} & \textbf{Nombre} & \textbf{Latitud} & \textbf{Longitud} & \textbf{Altitud (m)} & \textbf{Escape} \\
+\hline
+N1 & Base Estancia Funke & -38.1765 & -61.9750 & 530 & True \\
+N2 & Cruce Arroyo Ventana & -38.1720 & -61.9690 & 585 & True \\
+N3 & Piedra de los Espíritus & -38.1680 & -61.9640 & 710 & False \\
+N4 & Vertiente Agua Potable & -38.1645 & -61.9605 & 840 & True \\
+N5 & Cueva de los Guanacos & -38.1620 & -61.9575 & 980 & True \\
+N6 & Bifurcación Filo Sur & -38.1602 & -61.9550 & 1095 & False \\
+N7 & Paso de los Vientos & -38.1590 & -61.9535 & 1170 & False \\
+N8 & Cumbre Cerro Tres Picos & -38.1582 & -61.9523 & 1239 & False \\
+\hline
+\end{tabular}
+\end{table}
+
+En la Tabla~\ref{tab:tramos} se muestra la estructura de los tramos de ascenso y variantes técnicas contenidos en \texttt{tramos.csv} (el grafo completo cuenta con 16 aristas dirigidas que incluyen también los tramos de retorno en descenso con desnivel positivo nulo).
+
+\begin{table}[H]
+\centering
+\caption{Tramos de ascenso y variantes técnicas del grafo (\texttt{tramos.csv}).}
+\label{tab:tramos}
+\begin{tabular}{ccccl}
+\hline
+\textbf{Origen} & \textbf{Destino} & \textbf{Distancia (m)} & \textbf{Desnivel + (m)} & \textbf{Dificultad} \\
+\hline
+N1 & N2 & 850 & 55 & baja \\
+N2 & N3 & 780 & 125 & media \\
+N3 & N4 & 620 & 130 & media \\
+N4 & N5 & 510 & 140 & media \\
+N5 & N6 & 420 & 115 & alta \\
+N6 & N7 & 310 & 75 & alta \\
+N7 & N8 & 240 & 69 & alta \\
+N2 & N4 & 1320 & 255 & alta \\
+N5 & N7 & 690 & 190 & alta \\
+\hline
+\end{tabular}
+\end{table}
+
+En la Tabla~\ref{tab:clima} se detalla el conjunto \texttt{escenarios\_clima.csv}, que combina mediciones ambientales (velocidad del viento en km/h, visibilidad en metros y alertas de tormenta del SMN) con variables internas del grupo (disponibilidad de agua, equipo de abrigo y hora actual de marcha).
+
+\begin{table}[H]
+\centering
+\caption{Casos de prueba meteorológicos y operativos (\texttt{escenarios\_clima.csv}).}
+\label{tab:clima}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{clcccccc}
+\hline
+\textbf{ID} & \textbf{Descripción} & \textbf{Viento (km/h)} & \textbf{Visib. (m)} & \textbf{Tormenta} & \textbf{Agua OK} & \textbf{Abrigo OK} & \textbf{Hora} \\
+\hline
+E1 & Día despejado óptimo en primavera & 22.0 & 10000 & False & True & True & 09:30 \\
+E2 & Ráfagas fuertes en altura ($>60$ km/h) & 68.0 & 8000 & False & True & True & 11:00 \\
+E3 & Niebla cerrada repentina en el filo & 30.0 & 120 & False & True & True & 12:15 \\
+E4 & Alerta de tormenta eléctrica del SMN & 45.0 & 3000 & True & True & True & 10:45 \\
+E5 & Horario límite excedido para cumbre & 20.0 & 9000 & False & True & True & 15:30 \\
+E6 & Falta reporte de viento y equipo (incompleto) & \texttt{None} & 5000 & False & True & \texttt{None} & 10:00 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+\section{Enfoque y metodología}
+
+El problema se aborda mediante una arquitectura híbrida que articula dos unidades fundamentales del curso: Agentes Basados en Conocimiento (Lógica Proposicional) y Búsqueda Informada. Esta combinación responde a la naturaleza dual de la decisión en montaña: primero se debe validar simbólicamente si las reglas de seguridad habilitan avanzar (o exigen evacuar), y luego calcular un plan de desplazamiento óptimo sobre el grafo topográfico.
+
+\subsection{Razonamiento Lógico Simbólico}
+
+El agente observa seis proposiciones atómicas derivadas de las percepciones del entorno y del grupo: \texttt{VientoFuerte} ($> 60\text{ km/h}$), \texttt{BajaVisibilidad} ($< 300\text{ m}$), \texttt{Tormenta}, \texttt{AguaOK}, \texttt{EquipoOK} y \texttt{HoraLimite} ($\ge 14{:}00\text{ h}$). A partir de ellas, infiere cuatro proposiciones derivadas formalizadas en la base de conocimiento mediante \texttt{SymPy}:
+
+\begin{itemize}
+    \item \textbf{\texttt{ClimaSeguro}:} Verdadera si y solo si no se registran vientos fuertes, baja visibilidad ni alerta de tormenta eléctrica:
+    \begin{equation}
+        \text{ClimaSeguro} \iff \neg\text{VientoFuerte} \land \neg\text{BajaVisibilidad} \land \neg\text{Tormenta}
+    \end{equation}
+
+    \item \textbf{\texttt{PreparacionOK}:} Verdadera si y solo si el grupo cuenta con agua suficiente, equipo de abrigo adecuado y se encuentra dentro del horario seguro de ascenso:
+    \begin{equation}
+        \text{PreparacionOK} \iff \text{AguaOK} \land \text{EquipoOK} \land \neg\text{HoraLimite}
+    \end{equation}
+
+    \item \textbf{\texttt{HabilitadoAscenso}:} Condición necesaria y suficiente para continuar hacia la cumbre, definida como la conjunción de ambas condiciones anteriores:
+    \begin{equation}
+        \text{HabilitadoAscenso} \iff \text{ClimaSeguro} \land \text{PreparacionOK}
+    \end{equation}
+
+    \item \textbf{\texttt{ActivarEscape}:} Proposición disparada mediante implicación ante cualquier riesgo meteorológico activo, que ordena interrumpir la marcha y buscar el nodo seguro (\texttt{es\_escape = True}) más cercano:
+    \begin{equation}
+        \text{VientoFuerte} \lor \text{BajaVisibilidad} \lor \text{Tormenta} \implies \text{ActivarEscape}
+    \end{equation}
+\end{itemize}
+
+Para responder consultas sin asumir falsedad por ausencia de datos (supuesto de mundo abierto), la función \texttt{ask(kb, consulta)} evalúa la satisfactibilidad lógica mediante refutación. Comprueba si tanto $KB \land \neg\alpha$ como $KB \land \alpha$ son satisfactibles: si $KB \land \neg\alpha$ es insatisfactible, la consulta se deduce necesariamente (\texttt{VERDADERO}); si $KB \land \alpha$ es insatisfactible, se refuta (\texttt{FALSO}); y si ambas fórmulas admiten modelos válidos, el agente devuelve \texttt{DESCONOCIDO}.
+
+\subsection{Búsqueda Informada y Función de Costo Energético}
+
+Para que la búsqueda no minimice únicamente la distancia horizontal sino el desgaste físico real del grupo, el costo de cada arista $g(u,v)$ se modela mediante la Regla de Naismith (estimando un ritmo base de $5\text{ km/h}$ en llano ---$83{,}33\text{ m/min}$--- más $1\text{ minuto}$ adicional por cada $10\text{ m}$ de desnivel positivo $\Delta h_{u,v}^{+}$), ponderada por un factor multiplicador $f_{\text{terreno}}$ según la dificultad técnica del tramo ($\text{baja} = 1{,}0$, $\text{media} = 1{,}15$, $\text{alta} = 1{,}3$):
+
+\begin{equation}
+    g(u,v) = \left(\frac{d_{u,v}}{83{,}33} + \frac{\Delta h_{u,v}^{+}}{10{,}0}\right) \cdot f_{\text{terreno}}
+\end{equation}
+
+El resultado representa los minutos equivalentes de esfuerzo energético necesarios para completar el tramo. Sobre este grafo ponderado se implementó el algoritmo $A^*$ ($f(n) = g(n) + h(n)$), utilizando como heurística $h(n)$ la distancia geodésica en línea recta hacia el objetivo (fórmula de Haversine) dividida por la velocidad máxima en llano ($83{,}33\text{ m/min}$). Dado que $h(n)$ ignora el desnivel positivo y las penalizaciones de terreno, nunca sobreestima el costo real ($h(n) \le h^*(n)$), garantizando una heurística admisible y la optimalidad de $A^*$.
+
+\section{Diseño de la evaluación}
+
+Para verificar el cumplimiento del objetivo se diseñó una evaluación en tres etapas:
+
+\begin{enumerate}
+    \item \textbf{Batería de escenarios lógicos (E1 a E6):} Se evaluó la respuesta de \texttt{ASK(HabilitadoAscenso)} y \texttt{ASK(ActivarEscape)} frente a condiciones óptimas (E1), emergencias climáticas por viento, niebla o tormenta (E2--E4), incumplimiento horario sin alerta meteorológica (E5) y registros sensoriales incompletos (E6).
+    \item \textbf{Comparativa contra algoritmos de referencia:} Se contrastó el desempeño de $A^*$ frente a Búsqueda de Costo Uniforme --- UCS ($f(n) = g(n)$) y Búsqueda Voraz --- Greedy Best-First ($f(n) = h(n)$) en el trayecto completo de ascenso (N1 a N8), midiendo el camino elegido, el costo energético total (minutos Naismith) y la cantidad de nodos expandidos.
+    \item \textbf{Simulación integrada de replanificación en ruta:} Se simuló la aparición repentina de niebla (E3) cuando el grupo se encuentra en un punto expuesto de altura (N6, Bifurcación Filo Sur), verificando que la inferencia lógica dispare automáticamente la búsqueda del punto de escape (\texttt{es\_escape = True}) de menor costo.
+\end{enumerate}
+
+\section{Implementación y funcionamiento}
+El prototipo fue implementado íntegramente en Python 3 dentro de un entorno Google Colab (\texttt{TP\_Integrador\_Tres\_Picos.ipynb} en el repositorio), utilizando \texttt{pandas} para la ingesta y limpieza de los archivos CSV, \texttt{SymPy} para el motor de inferencia proposicional, \texttt{heapq} y \texttt{math} para los algoritmos de búsqueda y cálculo geodésico, y \texttt{matplotlib} para la generación de visualizaciones topográficas y altimétricas.
+
+El flujo de ejecución consta de cuatro módulos secuenciales:
+
+\begin{enumerate}
+    \item \textbf{Carga y construcción del grafo:} Lee los tres CSV y genera un diccionario de adyacencia con los costos Naismith precalculados para cada arista.
+    \item \textbf{Evaluación lógica (\texttt{evaluar\_escenario}):} Toma una fila de percepciones, realiza las operaciones \texttt{TELL} únicamente sobre los atributos conocidos (\texttt{not None}) y consulta mediante \texttt{ask()} los predicados \texttt{HabilitadoAscenso} y \texttt{ActivarEscape}.
+    \item \textbf{Planificación y replanificación (\texttt{buscar\_ruta}):} Ejecuta UCS, Greedy o $A^*$ desde el nodo origen hasta el destino, o itera sobre todos los nodos con \texttt{es\_escape = True} cuando se activa una emergencia.
+    \item \textbf{Visualización:} Genera el gráfico comparativo de trayectorias en coordenadas reales y el perfil altimétrico acumulado (\texttt{analisis\_rutas\_tres\_picos.png}).
+\end{enumerate}
+
+\subsection{Reproducción}
+Para reproducir los experimentos realizados:
+
+\begin{enumerate}
+    \item Clonar o descargar el repositorio indicado en el encabezado, que contiene la notebook \texttt{TP\_Integrador\_Tres\_Picos.ipynb} y los tres conjuntos de datos (\texttt{nodos.csv}, \texttt{tramos.csv} y \texttt{escenarios\_clima.csv}).
+    \item Ejecutar el entorno en Google Colab o de forma local con Python $\ge 3.10$ instalando las dependencias estándar: \texttt{pip install pandas sympy matplotlib}.
+    \item Asegurarse de que los tres archivos \texttt{.csv} se encuentren en el mismo directorio de trabajo que la notebook y ejecutar las celdas en orden secuencial del 1 al 4. El detalle operativo paso a paso se encuentra documentado en el archivo \texttt{README.md} del repositorio.
+\end{enumerate} 
+
+\section{Resultados y análisis de errores}
+En la Tabla~\ref{tab:resultados_logica} se presentan los veredictos obtenidos por el módulo lógico al evaluar los seis escenarios operativos de \texttt{escenarios\_clima.csv}:
+
+\begin{table}[H]
+\centering
+\caption{Veredictos del agente lógico mediante consultas \texttt{ASK}.}
+\label{tab:resultados_logica}
+\begin{tabular}{clcc}
+\hline
+\textbf{Escenario} & \textbf{Descripción} & \textbf{\texttt{ASK(HabilitadoAscenso)}} & \textbf{\texttt{ASK(ActivarEscape)}} \\
+\hline
+E1 & Día despejado óptimo en primavera & \texttt{VERDADERO} & \texttt{DESCONOCIDO} \\
+E2 & Ráfagas fuertes en altura ($>60$ km/h) & \texttt{FALSO} & \texttt{VERDADERO} \\
+E3 & Niebla cerrada repentina en el filo & \texttt{FALSO} & \texttt{VERDADERO} \\
+E4 & Alerta de tormenta eléctrica del SMN & \texttt{FALSO} & \texttt{VERDADERO} \\
+E5 & Horario límite excedido para cumbre & \texttt{FALSO} & \texttt{DESCONOCIDO} \\
+E6 & Falta reporte de viento y equipo (incompleto) & \texttt{DESCONOCIDO} & \texttt{DESCONOCIDO} \\
+\hline
+\end{tabular}
+\end{table}
+
+Los resultados del módulo lógico evidencian tres comportamientos clave:
+
+\begin{itemize}
+    \item En \textbf{E1} (día óptimo), \texttt{HabilitadoAscenso} resulta \texttt{VERDADERO}, mientras que \texttt{ActivarEscape} devuelve \texttt{DESCONOCIDO}. Esto ocurre porque la regla de escape fue modelada como una implicación ($\text{Peligro} \implies \text{ActivarEscape}$) y no como una equivalencia: en condiciones normales no se fuerza una evacuación, simplemente la regla no aplica.
+    \item En \textbf{E5} (horario límite excedido sin mal clima), el agente bloquea el ascenso a cumbre (\texttt{HabilitadoAscenso = FALSO}), pero mantiene \texttt{ActivarEscape = DESCONOCIDO}, diferenciando una restricción operativa de una emergencia climática que obligue a evacuar de urgencia.
+    \item En \textbf{E6} (datos incompletos), ambos predicados devuelven \texttt{DESCONOCIDO}, demostrando que la base de conocimiento distingue entre una condición falsa y la ausencia de información sensorial.
+\end{itemize}
+
+Por su parte, la Tabla~\ref{tab:resultados_busqueda} resume la comparativa de los algoritmos de búsqueda en el ascenso completo desde la base (N1) hasta la cumbre (N8), junto con el resultado de la simulación integrada de replanificación en ruta:
+
+\begin{table}[H]
+\centering
+\caption{Comparativa de desempeño entre algoritmos de búsqueda y replanificación.}
+\label{tab:resultados_busqueda}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcc}
+\hline
+\textbf{Algoritmo / Caso} & \textbf{Ruta seleccionada} & \textbf{Costo Total (min Naismith)} & \textbf{Nodos Expandidos} \\
+\hline
+\textbf{UCS} (Ascenso N1 $\rightarrow$ N8) & \texttt{N1 -> N2 -> N3 -> N4 -> N5 -> N7 -> N8} & 135,66 & 8 \\
+\textbf{Greedy} (Ascenso N1 $\rightarrow$ N8) & \texttt{N1 -> N2 -> N4 -> N5 -> N7 -> N8} & 140,75 & 6 \\
+\textbf{$A^*$} (Ascenso N1 $\rightarrow$ N8) & \texttt{N1 -> N2 -> N3 -> N4 -> N5 -> N7 -> N8} & 135,66 & 8 \\
+\textbf{Replanificación $A^*$} (N6 con Niebla E3) & \texttt{N6 -> N5} (Cueva de los Guanacos) & 5,80 & 2 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+Como se observa en la Tabla~\ref{tab:resultados_busqueda} y en la Figura~\ref{fig:rutas} (mapa izquierdo), \textbf{UCS y $A^*$} encuentran la ruta óptima real con un costo de $135{,}66\text{ minutos}$ Naismith, evitando el tramo directo \texttt{N2 -> N4} que posee dificultad técnica alta. En cambio, \textbf{Greedy} (Voraz) expande menos nodos (6 frente a 8), pero cae en un óptimo local subóptimo: toma el atajo \texttt{N2 -> N4} (línea naranja punteada) porque geométricamente parece acercarlo más rápido en línea recta a la cumbre, terminando con un esfuerzo mayor ($140{,}75\text{ min}$). Asimismo, debido a la topología acotada de 8 nodos, $A^*$ y UCS expanden la misma cantidad de nodos para garantizar el óptimo global.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{analisis_rutas_tres_picos.png}
+\caption{Mapa de rutas comparativas (izquierda) y perfil altimétrico del recorrido óptimo con $A^*$ (derecha) en el Cerro Tres Picos.}
+\label{fig:rutas}
+\end{figure}
+
+Finalmente, en la simulación integrada en ruta (N6 con niebla repentina E3), al detectar \texttt{ActivarEscape = VERDADERO}, el agente replanifica automáticamente hacia el nodo seguro más cercano (N5, Cueva de los Guanacos) en $5{,}8\text{ minutos}$ (trazo rojo en la Figura~\ref{fig:rutas}). El perfil altimétrico (gráfico derecho) ilustra además cómo la pendiente se vuelve considerablemente más exigente a partir de N3 (ascendiendo de $710\text{ m}$ a $1239\text{ m}$ en aproximadamente $2\text{ km}$), lo que justifica penalizar el desnivel en la función de costo.
+
+\section{Uso de la solución en el contexto real}
+
+En un escenario operativo real, el sistema sería utilizado por el coordinador o guía responsable de una salida grupal de trekking o campamento juvenil. Antes de iniciar la marcha y en cada punto de control relevante, el coordinador ingresaría las condiciones meteorológicas observadas, el estado del equipamiento del grupo y la hora actual; el sistema devolvería la habilitación lógica y la ruta óptima hacia la cumbre o hacia el refugio más cercano.
+
+Es fundamental distinguir la recomendación algorítmica de la decisión humana. Tal como quedó demostrado en mi experiencia real durante octubre de 2026 ---donde los reportes generales subestimaron las precipitaciones nocturnas que afectaron el campamento---, la salida del modelo funciona estrictamente como apoyo a la decisión. Antes de ejecutar cualquier tramo, una persona responsable debe revisar y validar visualmente la evolución del clima en el terreno, el estado físico y anímico individual de los integrantes (especialmente en grupos numerosos o juveniles) y las indicaciones presenciales de los guardaparques.
+
+Para integrar este prototipo en un entorno productivo real faltaría incorporar conexión automática a una API meteorológica oficial en tiempo real (como el SMN), lectura directa de coordenadas mediante el GPS y barómetro del dispositivo móvil para evitar la carga manual de ubicación, y soporte \textit{offline} mediante mapas vectoriales cacheados, dado que en sectores altos del cerro la señal celular es nula o intermitente.
+
+\section{Limitaciones, conclusiones y mejoras}
+
+El prototipo desarrollado logró demostrar que la combinación de un agente basado en lógica proposicional con algoritmos de búsqueda informada permite formalizar criterios de seguridad en montaña de manera transparente, auditable y reproducible, superando la ambigüedad de consultar pronósticos genéricos de forma aislada.
+
+No obstante, el sistema presenta limitaciones estructurales derivadas del modelado discreto del terreno y de las fuentes de datos:
+
+\begin{itemize}
+    \item \textbf{Discretización en 8 hitos:} El sendero continuo se simplificó en un grafo dirigido de 8 nodos principales y 16 tramos, lo que omite desvíos menores, irregularidades puntuales de la senda o variaciones locales de pendiente dentro de un mismo tramo.
+    \item \textbf{Ausencia de microclimas puntuales:} Los escenarios meteorológicos utilizan valores globales o de estación base, sin capturar fenómenos localizados en altura (como ráfagas canalizadas en el filo o bancos de niebla repentinos en quebradas). Si bien el fenómeno de ráfagas canalizadas no es tan marcado en este cerro como en entornos cordilleranos, sí resultaría crítico al extrapolar los archivos CSV a otras montañas.
+    \item \textbf{Modelado estático del esfuerzo:} La Regla de Naismith asume un ritmo constante sin contemplar la fatiga acumulada en el tramo final ni la heterogeneidad física del grupo.
+\end{itemize}
+
+Como mejoras futuras vinculadas directamente con estas limitaciones, se propone incorporar factores de fatiga dinámica en función de la altitud acumulada, permitir la parametrización del ritmo base según la edad o experiencia del grupo, y ampliar la base de conocimiento con reglas temporales que evalúen tendencias de presión atmosférica y pronósticos por franja horaria.
+
+\section{Declaración de uso de IA}
+
+Se utilizó la herramienta de inteligencia artificial Gemini como asistencia durante el desarrollo del proyecto para estructurar el código base en Python (utilizando \texttt{pandas}, \texttt{SymPy} y \texttt{matplotlib}), depurar errores de lectura y formateo en los archivos CSV, y revisar la redacción, ortografía y coherencia estructural del presente informe. Todos los aportes generados fueron verificados manualmente mediante la ejecución integral de los casos de prueba en Google Colab, la comprobación aritmética paso a paso de los tiempos calculados con la Regla de Naismith y la validación de las tablas de verdad correspondientes a cada inferencia lógica.
+
+\section{Fuentes y recursos utilizados}
+
+\begin{itemize}
+    \item \textbf{Datos topográficos:} Cartografía abierta del Parque Provincial Ernesto Tornquist (Cerro Tres Picos, Buenos Aires), relevada a partir de OpenStreetMap (\texttt{https://www.openstreetmap.org}) e Instituto Geográfico Nacional --- IGN (\texttt{https://www.ign.gob.ar}), consultados en noviembre de 2026.
+    \item \textbf{Parámetros meteorológicos y protocolos:} Servicio Meteorológico Nacional --- SMN (\texttt{https://www.smn.gob.ar}) y recomendaciones públicas de seguridad en senderismo de parques provinciales.
+    \item \textbf{Referencia conceptual:} Russell, S., \& Norvig, P. (2021). \textit{Artificial Intelligence: A Modern Approach} (4th ed.). Pearson. (Capítulos sobre Búsqueda Informada y Agentes Lógicos).
+    \item \textbf{Bibliotecas de software:} Python 3, \texttt{pandas} (manipulación de datos tabulares), \texttt{SymPy} (lógica proposicional e inferencia por satisfactibilidad) y \texttt{matplotlib} (visualización científica).
+\end{itemize}
+
+\end{document}
